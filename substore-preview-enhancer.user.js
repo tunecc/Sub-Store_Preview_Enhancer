@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         Subscription Preview Enhancer
 // @namespace    https://github.com/tunecc/Sub-Store_Preview_Enhancer
-// @version      1.0
+// @version      1.1
 // @description  自动解码订阅预览页内容，并增强节点选择、节点改名与阅读体验
 // @author       Tune
-// @match        *://你的Sub-Store地址/*
+// @match        https://你的Sub-Store地址/*
 // @grant        GM_addStyle
 // @downloadURL  https://raw.githubusercontent.com/tunecc/Sub-Store_Preview_Enhancer/refs/heads/main/substore-preview-enhancer.user.js
 // @updateURL    https://raw.githubusercontent.com/tunecc/Sub-Store_Preview_Enhancer/refs/heads/main/substore-preview-enhancer.user.js
@@ -1262,6 +1262,52 @@
         return entries;
     }
 
+    function isStructuredNodeContainerLine(line) {
+        const trimmed = String(line || '').trim();
+        if (!trimmed) {
+            return false;
+        }
+
+        const yamlMatch = trimmed.match(/^([A-Za-z0-9_-]+)\s*:\s*$/);
+        if (yamlMatch) {
+            return NODE_CONTAINER_KEYS.has(String(yamlMatch[1] || '').toLowerCase());
+        }
+
+        const jsonMatch = trimmed.match(/^["']?([A-Za-z0-9_-]+)["']?\s*:\s*\[\s*,?$/);
+        if (jsonMatch) {
+            return NODE_CONTAINER_KEYS.has(String(jsonMatch[1] || '').toLowerCase());
+        }
+
+        return false;
+    }
+
+    function shouldUseSequentialDisplayNumbers(entries) {
+        if (!entries.length) {
+            return false;
+        }
+
+        const coveredLines = new Set();
+        entries.forEach(entry => {
+            for (let index = entry.start; index < entry.end; index += 1) {
+                if (processedLines[index] && processedLines[index].trim()) {
+                    coveredLines.add(index);
+                }
+            }
+        });
+
+        for (let index = 0; index < processedLines.length; index += 1) {
+            if (coveredLines.has(index)) {
+                continue;
+            }
+
+            if (isStructuredNodeContainerLine(processedLines[index])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     function selectPaneContents(root) {
         if (!(root instanceof HTMLElement)) {
             return false;
@@ -1635,12 +1681,13 @@
     function showEditorView() {
         clearLineRangeSelection();
         const uniqueEntries = getUniqueNodeEntries();
-        const lineDigits = String(Math.max(processedLines.length, 1)).length;
+        const useSequentialDisplayNumbers = shouldUseSequentialDisplayNumbers(uniqueEntries);
+        const lineDigits = String(Math.max(useSequentialDisplayNumbers ? uniqueEntries.length : processedLines.length, 1)).length;
 
-        const gutterHTML = uniqueEntries.map(entry => {
-            const nodeIndex = uniqueEntries.indexOf(entry);
+        const gutterHTML = uniqueEntries.map((entry, nodeIndex) => {
             const label = entry.label || '';
-            const lineNumber = String(entry.start + 1).padStart(lineDigits, ' ');
+            const displayLineNumber = useSequentialDisplayNumbers ? nodeIndex + 1 : entry.start + 1;
+            const lineNumber = String(displayLineNumber).padStart(lineDigits, ' ');
             const safeLabel = escapeHtml(label);
             const title = label ? ` title="${safeLabel}"` : '';
             const className = label ? 'line-node has-name' : 'line-node';
